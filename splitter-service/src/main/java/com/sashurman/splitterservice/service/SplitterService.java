@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -32,6 +33,7 @@ public class SplitterService {
     private String processingTopic;
     @Value("${pipeline.kafka.final-topic}")
     private String finalTopic;
+    private int totalChunks = 0;
 
     public SplitterService(FfmpegNativeProducer nativeProducer,
                            KafkaTemplate<String, Object> kafkaTemplate,
@@ -44,21 +46,20 @@ public class SplitterService {
     public void splitProducer(VideoRequest request) {
         boolean isSuccess = false;
         File file = s3Service.downloadToTempFile(request.originalPath());
-        var rawVideo = new VideoFile(
-                file,
-                request.originalPath());
-        try {
+        try{
+            var rawVideo = nativeProducer.getVideoFile(file);
             Path videoTempDir = Files.createDirectories(
                     Path.of(System.getProperty("java.io.tmpdir"),
                             "splitter",
                             request.videoId().toString()));
-            List<File> chunks = nativeProducer.splitVideo(rawVideo, videoTempDir.toFile(),
+            List<VideoFile> chunks = nativeProducer.splitVideo(rawVideo, videoTempDir.toFile(),
                     switch (request.mode()) {
                         case BY_COUNT -> request.segmentCount();
                         case BY_DURATION -> request.segmentDuration();
                         case BY_TIMESTAMPS -> request.segments();
                         default -> throw new InvalidVideoException();
                     });
+            totalChunks = chunks.size();
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 IntStream.range(0, chunks.size()).forEach(i -> {
                     var chunk = chunks.get(i);
@@ -69,7 +70,6 @@ public class SplitterService {
 
                             ChunkUploadTask task = new ChunkUploadTask(
                                     chunk,
-                                    FfmpegNativeProducer.getFileExtension(chunk.getName()),
                                     chunks.size(),
                                     i,
                                     request.videoId().toString(),
@@ -84,7 +84,7 @@ public class SplitterService {
                             Thread.currentThread().interrupt();
                             throw new InternalServerException("Поток был прерван во время ожидания семафора");
                         } catch (Exception e) {
-                            throw new InternalServerException("Ошибка при обработке чанка: " + chunk.getName());
+                            throw new InternalServerException("Ошибка при обработке чанка: " + chunk.file().getName());
                         } finally {
                             semaphore.release();
                         }
@@ -99,7 +99,10 @@ public class SplitterService {
             if (file != null && !file.delete()) log.error("Error delete file {}", file.getAbsolutePath());
             kafkaTemplate.send(finalTopic,
                     new KafkaFinalProcessRequest(
-
+                        request.videoId(),
+                            isSuccess,
+                            totalChunks,
+                            Instant.now()
                     ));
         }
     }
