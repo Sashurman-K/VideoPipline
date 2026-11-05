@@ -1,6 +1,6 @@
 package com.sashurman.splitterservice.config;
 
-import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -13,6 +13,7 @@ import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Configuration
@@ -33,13 +34,21 @@ public class KafkaConfig {
     @Value("${spring.kafka.consumer.group-id}")
     private String groupId;
 
+    private List<String> topics = List.of(
+            processingTopic,
+            finalTopic
+    );
+
     @Bean
-    NewTopic createTopic() {
-        return TopicBuilder.name(topic)
-                .partitions(partitions)
-                .replicas(replicas)
-                .configs(Map.of("min.insync.replicas", minIsr))
-                .build();
+    public KafkaAdmin.NewTopics createTopics(){
+        NewTopic[] newTopics = topics.stream()
+                .map(topicName -> TopicBuilder.name(topicName)
+                        .replicas(replicas)
+                        .partitions(partitions)
+                        .configs(Map.of("min.insync.replicas", minIsr))
+                        .build())
+                .toArray(NewTopic[]::new);
+        return new KafkaAdmin.NewTopics(newTopics);
     }
     @Bean
     public ProducerFactory<String, Object> producerFactory() {
