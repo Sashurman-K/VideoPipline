@@ -1,11 +1,13 @@
 package com.sashurman.splitterservice.config;
 
-import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
@@ -13,33 +15,33 @@ import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+@EnableConfigurationProperties(KafkaProperties.class)
 @Configuration
 public class KafkaConfig {
-    @Value("${spring.kafka.bootstrap-servers}")
-    private String bootstrapServers;
-    @Value("${pipeline.kafka.processing-topic}")
-    private String processingTopic;
-    @Value("${pipeline.kafka.final-topic}")
-    private String finalTopic;
-    @Value("${pipeline.kafka.partitions}")
-    private int partitions;
-    @Value("${pipeline.kafka.replicas}")
-    private int replicas;
-    @Value("${pipeline.kafka.min-isr}")
-    private String minIsr;
 
-    @Value("${spring.kafka.consumer.group-id}")
-    private String groupId;
+    private final KafkaProperties props;
+
+    KafkaConfig(KafkaProperties props){
+        this.props = props;
+    }
 
     @Bean
-    NewTopic createTopic() {
-        return TopicBuilder.name(topic)
-                .partitions(partitions)
-                .replicas(replicas)
-                .configs(Map.of("min.insync.replicas", minIsr))
-                .build();
+    public KafkaAdmin.NewTopics createTopics(){
+         final List<String> topics = List.of(
+                props.processingTopic(),
+                props.finalTopic()
+        );
+        NewTopic[] newTopics = topics.stream()
+                .map(topicName -> TopicBuilder.name(topicName)
+                        .replicas(props.replicas())
+                        .partitions(props.partitions())
+                        .configs(Map.of("min.insync.replicas", props.minIsr()))
+                        .build())
+                .toArray(NewTopic[]::new);
+        return new KafkaAdmin.NewTopics(newTopics);
     }
     @Bean
     public ProducerFactory<String, Object> producerFactory() {
@@ -47,7 +49,7 @@ public class KafkaConfig {
 
         config.put(
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
-                bootstrapServers
+                props.bootstrapServers()
         );
 
         config.put(
@@ -66,8 +68,8 @@ public class KafkaConfig {
     public ConsumerFactory<String, String> consumerFactory() {
         Map<String, Object> config = new HashMap<>();
 
-        config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        config.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+        config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, props.bootstrapServers());
+        config.put(ConsumerConfig.GROUP_ID_CONFIG, props.groupId());
         config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");

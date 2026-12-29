@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 @Component
 public final class FfmpegNativeProducer {
@@ -24,7 +25,7 @@ public final class FfmpegNativeProducer {
         throw new UnsupportedOperationException("Cannot create an instance");
     }
 
-    public List<File> splitVideo(VideoFile inputFile, File outputDir, double segmentDurationSeconds)
+    public List<VideoFile> splitVideo(VideoFile inputFile, File outputDir, double segmentDurationSeconds)
             throws IOException, InterruptedException {
 
         // Шаблон имени чанков: output_001.mp4, output_002.mp4
@@ -62,17 +63,16 @@ public final class FfmpegNativeProducer {
         if (process.exitValue() != 0) {
             throw new InternalServerException("FFmpeg завершился с ошибкой, код: " + process.exitValue());
         }
-        // Собираем и сортируем созданные файлы
         File[] files = outputDir.listFiles((dir, name) -> name.startsWith("chunk_") && name.endsWith(".mp4"));
         if (files == null) {
             return List.of();
         }
 
         Arrays.sort(files, Comparator.comparing(File::getName));
-        return List.of(files);
+        return Stream.of(files).map(this::getVideoFile).toList();
     }
 
-    public List<File> splitVideo(VideoFile inputFile, File outputDir, List<TimeSegment> segments)
+    public List<VideoFile> splitVideo(VideoFile inputFile, File outputDir, List<TimeSegment> segments)
             throws IOException, InterruptedException {
 
         List<File> outputFiles = new ArrayList<>();
@@ -107,14 +107,14 @@ public final class FfmpegNativeProducer {
             outputFiles.add(outputFile);
         }
 
-        return outputFiles;
+        return outputFiles.stream().map(this::getVideoFile).toList();
     }
-    public List<File> splitVideo(VideoFile inputFile, File outputDir, int quantity) throws IOException, InterruptedException {
+    public List<VideoFile> splitVideo(VideoFile inputFile, File outputDir, int quantity) throws IOException, InterruptedException {
         List<TimeSegment> segments = TimeSegment.generateSegments(inputFile.duration(), quantity);
         return splitVideo(inputFile, outputDir, segments);
 
     }
-    public VideoFile getVideoFile(File file) throws IOException, InterruptedException
+    public VideoFile getVideoFile(File file)
     {
         List<String> command = List.of(
                 "ffprobe",
@@ -128,27 +128,31 @@ public final class FfmpegNativeProducer {
 
         ProcessBuilder processBuilder = new ProcessBuilder(command);
         processBuilder.redirectErrorStream(true);
-
-        Process process = processBuilder.start();
-        boolean finished = process.waitFor(2, TimeUnit.MINUTES);
-        if (!finished) {
-            process.destroyForcibly();
-            throw new InternalServerException("FFmpeg превысил лимит времени выполнения");
+        try {
+            Process process = processBuilder.start();
+            boolean finished = process.waitFor(2, TimeUnit.MINUTES);
+            if (!finished) {
+                process.destroyForcibly();
+                throw new InternalServerException("FFmpeg превысил лимит времени выполнения");
+            }
+            ObjectMapper mapper = new ObjectMapper();
+            var temp = mapper.readValue(process.getInputStream(), FFmpegFileInfoInput.class);
+            FFmpegFileInfoInput.Stream videoStream = temp.streams().getFirst().codecType().equals("video")
+                    ? temp.streams().getFirst()
+                    : temp.streams().getLast();
+            return new VideoFile(
+                    file,
+                    Double.parseDouble(temp.format().duration()),
+                    temp.format().formatName(),
+                    Double.parseDouble(videoStream.averageFrameRate()),
+                    videoStream.width(),
+                    videoStream.height(),
+                    Long.parseLong(temp.format().size()),
+                    null
+            );
         }
-        ObjectMapper mapper = new ObjectMapper();
-        var temp = mapper.readValue(process.getInputStream(), FFmpegFileInfoInput.class);
-        FFmpegFileInfoInput.Stream videoStream = temp.streams().getFirst().codecType().equals("video")
-                ? temp.streams().getFirst()
-                : temp.streams().getLast();
-        return new VideoFile(
-                file,
-                Double.parseDouble(temp.format().duration()),
-                temp.format().formatName(),
-                Double.parseDouble(videoStream.averageFrameRate()),
-                videoStream.width(),
-                videoStream.height(),
-                Long.parseLong(temp.format().size()),
-                null
-        );
+        catch (Exception e){
+            throw new InternalServerException("failed get videoFile");
+        }
     }
 }

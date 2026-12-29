@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.skyscreamer.jsonassert.JSONAssert.assertEquals;
 
 public class UserServiceTest {
     @Mock
@@ -59,7 +60,7 @@ public class UserServiceTest {
     @Test
     void login_Success(){
         AuthRequest request = new AuthRequest("test@test.com", "password");
-        User user = new User(UUID.randomUUID(), "test@test.com", "hashed_password");
+        User user = new User(UUID.randomUUID(), "test@test.com", "hashed_password", "username");
 
         when(passwordEncoder.matches(request.password(), user.getPasswordHash())).thenReturn(true);
         when(userRepository.findByEmail(request.email())).thenReturn(Optional.of(user));

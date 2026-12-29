@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 @Service
 public class S3Service {
@@ -29,7 +30,8 @@ public class S3Service {
     }
 
     public File downloadToTempFile(String s3Key) {
-        String extension = FfmpegNativeProducer.getFileExtension(s3Key);
+        String extension =  getFileExtension(s3Key).orElseThrow(
+                () -> new InternalServerException("Failed get file extension"));
         try {
             Path tempFilePath = Files.createTempFile("raw_video_", "." + extension);
             GetObjectRequest getObjectRequest = GetObjectRequest.builder()
@@ -51,5 +53,13 @@ public class S3Service {
                     .key(path)
                     .build();
             s3Client.putObject(request, RequestBody.fromFile(file));
+    }
+
+    private Optional<String> getFileExtension(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot == name.length() - 1) {
+            return Optional.empty();
+        }
+        return Optional.of(name.substring(dot + 1));
     }
 }

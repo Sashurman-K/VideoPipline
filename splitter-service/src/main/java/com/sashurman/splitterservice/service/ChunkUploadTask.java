@@ -1,6 +1,7 @@
 package com.sashurman.splitterservice.service;
 
 import com.sashurman.splitterservice.DTO.KafkaProcessingRequest;
+import com.sashurman.splitterservice.DTO.VideoFile;
 import org.springframework.kafka.core.KafkaTemplate;
 
 import java.io.File;
@@ -10,8 +11,7 @@ import java.time.Instant;
 public class ChunkUploadTask implements Runnable {
 
     private static final String CHUNK_KEY_PATTERN = "videos/%s/chunks/chunk_%04d.%s";
-    private final File chunk;
-    private final String chunkExtension;
+    private final VideoFile chunk;
     private final int totalChunks;
     private final int chunkIndex;
     private final String videoId;
@@ -20,8 +20,7 @@ public class ChunkUploadTask implements Runnable {
     private final String kafkaTopicName;
 
 
-    public ChunkUploadTask(File chunk,
-                           String chunkExtension,
+    public ChunkUploadTask(VideoFile chunk,
                            int totalChunks,
                            int chunkIndex,
                            String videoId,
@@ -29,7 +28,6 @@ public class ChunkUploadTask implements Runnable {
                            KafkaTemplate<String, Object> kafkaTemplate,
                            String kafkaTopicName) {
         this.chunk = chunk;
-        this.chunkExtension = chunkExtension;
         this.totalChunks = totalChunks;
         this.chunkIndex = chunkIndex;
         this.videoId = videoId;
@@ -40,8 +38,8 @@ public class ChunkUploadTask implements Runnable {
 
     @Override
     public void run() {
-        String s3key = generateChunkKey(videoId, chunkIndex, chunkExtension);
-        s3Service.uploadFile(chunk, s3key);
+        String s3key = generateChunkKey(videoId, chunkIndex, chunk.extension());
+        s3Service.uploadFile(chunk.file(), s3key);
 
         kafkaTemplate.send(kafkaTopicName, new KafkaProcessingRequest(
                 videoId,
