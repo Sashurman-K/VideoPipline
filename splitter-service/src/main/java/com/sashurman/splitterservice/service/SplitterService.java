@@ -2,7 +2,7 @@ package com.sashurman.splitterservice.service;
 
 import com.sashurman.common.exception.InternalServerException;
 import com.sashurman.common.exception.InvalidVideoException;
-import com.sashurman.splitterservice.DTO.KafkaFinalProcessRequest;
+import com.sashurman.splitterservice.DTO.KafkaMainProcessRequest;
 import com.sashurman.splitterservice.DTO.VideoFile;
 import com.sashurman.splitterservice.DTO.VideoRequest;
 import com.sashurman.splitterservice.utils.FfmpegNativeProducer;
@@ -11,15 +11,14 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.stream.IntStream;
 @Slf4j
@@ -33,7 +32,6 @@ public class SplitterService {
     private String processingTopic;
     @Value("${pipeline.kafka.final-topic}")
     private String finalTopic;
-    private int totalChunks = 0;
 
     public SplitterService(FfmpegNativeProducer nativeProducer,
                            KafkaTemplate<String, Object> kafkaTemplate,
@@ -45,6 +43,7 @@ public class SplitterService {
 
     public void splitProducer(VideoRequest request) {
         boolean isSuccess = false;
+        int totalChunks = 0;
         File file = s3Service.downloadToTempFile(request.originalPath());
         try{
             var rawVideo = nativeProducer.getVideoFile(file);
@@ -60,14 +59,17 @@ public class SplitterService {
                         default -> throw new InvalidVideoException();
                     });
             totalChunks = chunks.size();
+            List<Future<?>> futures = new ArrayList<>();
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 IntStream.range(0, chunks.size()).forEach(i -> {
                     var chunk = chunks.get(i);
 
-                    executor.execute(() -> {
+                    futures.add(executor.submit(() ->
+                    {
+                        boolean acquired = false;
                         try {
                             semaphore.acquire();
-
+                            acquired = true;
                             ChunkUploadTask task = new ChunkUploadTask(
                                     chunk,
                                     chunks.size(),
@@ -79,17 +81,21 @@ public class SplitterService {
                             );
 
                             task.run();
-
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                             throw new InternalServerException("Поток был прерван во время ожидания семафора");
                         } catch (Exception e) {
                             throw new InternalServerException("Ошибка при обработке чанка: " + chunk.file().getName());
                         } finally {
-                            semaphore.release();
+                            if (acquired) {
+                                semaphore.release();
+                            }
                         }
-                    });
+                    }));
                 });
+                for (var future : futures){
+                    future.get();
+                }
                 isSuccess = true;
             }
         } catch (Exception ex) {
@@ -98,14 +104,13 @@ public class SplitterService {
         finally {
             if (file != null && !file.delete()) log.error("Error delete file {}", file.getAbsolutePath());
             kafkaTemplate.send(finalTopic,
-                    new KafkaFinalProcessRequest(
-                        request.videoId(),
+                    new KafkaMainProcessRequest(
+                            request.videoId(),
+                            request.eventId(),
                             isSuccess,
                             totalChunks,
                             Instant.now()
                     ));
         }
     }
-
-
 }

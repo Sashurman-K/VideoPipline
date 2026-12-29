@@ -1,6 +1,6 @@
-package com.sashurman.uploadservice.models;
+package com.sashurman.uploadservice.entity;
 
-import com.sashurman.uploadservice.models.json.Chunk;
+import com.sashurman.uploadservice.entity.json.Chunk;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;

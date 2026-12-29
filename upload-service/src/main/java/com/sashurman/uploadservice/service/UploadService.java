@@ -3,7 +3,7 @@ package com.sashurman.uploadservice.service;
 import com.sashurman.common.exception.InvalidVideoException;
 import com.sashurman.uploadservice.DTO.VideoUploadRequest;
 import com.sashurman.uploadservice.DTO.event.VideoUploadedEvent;
-import com.sashurman.uploadservice.models.Video;
+import com.sashurman.uploadservice.entity.Video;
 import com.sashurman.uploadservice.repository.VideoRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 @Slf4j
@@ -27,8 +28,8 @@ import java.util.UUID;
 public class UploadService {
     private static final long MAX_SIZE = 500L * 1024 * 1024;
     private static final Set<String> ALLOWED_FORMATS = Set.of(
-            "video/mp4", "video/webm", "video/quicktime"
-    );
+            "video/mp4", "video/webm", "video/quicktime");
+    ;
     private final S3Client s3Client;
     @Value("${aws.raw-bucket-name}")
     private String bucketName;
@@ -37,13 +38,13 @@ public class UploadService {
 
 
     private void validateVideo(MultipartFile file){
-        if (file.isEmpty()){
+        if (file == null || file.isEmpty()){
             throw new InvalidVideoException();
         }
         if (file.getSize() > MAX_SIZE){
             throw new InvalidVideoException("File too big");
         }
-        if (!ALLOWED_FORMATS.contains(file.getContentType())){
+        if (file.getContentType() != null && !ALLOWED_FORMATS.contains(file.getContentType())){
             log.warn("Not supported format {}", file.getContentType());
             throw new InvalidVideoException("Not supported format");
         }

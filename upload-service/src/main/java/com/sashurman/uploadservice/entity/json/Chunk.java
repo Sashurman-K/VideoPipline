@@ -1,6 +1,4 @@
-package com.sashurman.uploadservice.models.json;
-
-import java.io.Serializable;
+package com.sashurman.uploadservice.entity.json;
 
 public record Chunk (
         String path,
